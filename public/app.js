@@ -3,6 +3,16 @@ let activeLogFilter = 'ALL';
 let botsList = [];
 let selectedBotId = null;
 const botLogs = new Map(); // Separate log history per botId
+let evtSource = null;
+
+const params = new URLSearchParams(window.location.search);
+let backendBaseUrl = (
+  params.get('backend') ||
+  localStorage.getItem('mc_bot_backend_url') ||
+  ''
+).replace(/\/+$/, '');
+
+const apiUrl = (path) => `${backendBaseUrl}${path}`;
 
 const $ = (id) => document.getElementById(id);
 
@@ -27,7 +37,7 @@ async function requestJson(url, method = 'GET', payload = null) {
     opts.headers['Content-Type'] = 'application/json';
     opts.body = JSON.stringify(payload);
   }
-  const res = await fetch(url, opts);
+  const res = await fetch(apiUrl(url), opts);
   const data = await res.json();
   if (!res.ok || data.ok === false) {
     throw new Error(data.error || `Request failed (${res.status})`);
@@ -414,6 +424,10 @@ $('crate-form').addEventListener('submit', (e) => {
 
 // Initial load + SSE stream
 async function initDashboard() {
+  if ($('backend-url-input')) {
+    $('backend-url-input').value = backendBaseUrl;
+  }
+
   try {
     const data = await requestJson('/api/state');
     botsList = data.bots || [];
@@ -434,7 +448,11 @@ async function initDashboard() {
     console.error('Initial state fetch failed:', err);
   }
 
-  const evtSource = new EventSource('/api/events');
+  if (evtSource) {
+    evtSource.close();
+  }
+
+  evtSource = new EventSource(apiUrl('/api/events'));
   evtSource.addEventListener('state', (e) => {
     const payload = JSON.parse(e.data);
     botsList = payload.bots || [];
@@ -457,5 +475,19 @@ async function initDashboard() {
     }
   });
 }
+
+$('btn-save-backend')?.addEventListener('click', () => {
+  const val = $('backend-url-input').value.trim().replace(/\/+$/, '');
+  backendBaseUrl = val;
+  if (val) {
+    localStorage.setItem('mc_bot_backend_url', val);
+    showToast(`Backend set to ${val}`);
+  } else {
+    localStorage.removeItem('mc_bot_backend_url');
+    showToast('Using local backend');
+  }
+  botLogs.clear();
+  initDashboard();
+});
 
 initDashboard();
