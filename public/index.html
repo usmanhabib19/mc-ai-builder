@@ -30,13 +30,19 @@
           <span class="dot"></span>
           <span id="connection-text">Offline</span>
         </div>
-        <button class="glass-btn btn-accent" id="btn-analyze">
+        <button class="glass-btn btn-accent" id="btn-new-bot">+ New Bot</button>
+        <button class="glass-btn" id="btn-analyze">
           <span>✦</span> Analyze Bot
         </button>
         <button class="glass-btn" id="btn-reconnect">Reconnect</button>
         <button class="glass-btn btn-danger" id="btn-stop-all">Stop All</button>
       </div>
     </header>
+
+    <!-- Multi-Bot Roster (Each bot has its own panel & history) -->
+    <section class="glass-panel bot-roster" id="bot-roster">
+      <div class="roster-empty">Loading bots...</div>
+    </section>
 
     <!-- Vitals & Telemetry Strip -->
     <section class="vitals-grid">
@@ -211,6 +217,55 @@
         </section>
       </div>
     </main>
+  </div>
+
+  <!-- Create / Deploy New Bot Modal -->
+  <div class="modal-backdrop" id="new-bot-modal" aria-hidden="true">
+    <div class="glass-panel modal-card">
+      <div class="card-header">
+        <h2>Deploy New Bot</h2>
+        <button class="chip-btn" id="btn-close-modal" type="button">✕</button>
+      </div>
+      <form id="new-bot-form" class="modal-form">
+        <div class="form-grid">
+          <label class="field">
+            <span>Bot Username</span>
+            <input type="text" id="nb-username" class="glass-input" placeholder="e.g. AI_Builder_2" required />
+          </label>
+          <label class="field">
+            <span>Bot Mode</span>
+            <select id="nb-mode" class="glass-input">
+              <option value="ai">AI Builder &amp; Companion</option>
+              <option value="afk">Lightweight Anti-AFK</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Server IP / Host</span>
+            <input type="text" id="nb-host" class="glass-input" placeholder="e.g. play.example.com" required />
+          </label>
+          <label class="field">
+            <span>Port</span>
+            <input type="number" id="nb-port" class="glass-input" value="25565" min="1" max="65535" required />
+          </label>
+          <label class="field">
+            <span>MC Version</span>
+            <input type="text" id="nb-version" class="glass-input" value="1.20.4" required />
+          </label>
+          <label class="field">
+            <span>Owner Username</span>
+            <input type="text" id="nb-owner" class="glass-input" placeholder="YourMinecraftUsername" />
+          </label>
+          <label class="field field-wide">
+            <span>Auto Server-Switch Command (Optional)</span>
+            <input type="text" id="nb-switch" class="glass-input" placeholder="e.g. /server lifesteal" />
+          </label>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="glass-btn" id="btn-cancel-modal">Cancel</button>
+          <button type="submit" class="glass-btn btn-accent">Deploy Bot</button>
+        </div>
+      </form>
+    </div>
   </div>
 
   <div class="toast" id="toast"></div>

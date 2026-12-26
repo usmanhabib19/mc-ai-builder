@@ -15,25 +15,7 @@ const MIME_TYPES = {
   '.svg': 'image/svg+xml',
 };
 
-const MAX_LOGS = 150;
-const logBuffer = [];
 const sseClients = new Set();
-
-export function pushDashboardLog(level, message) {
-  const entry = {
-    id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-    time: new Date().toLocaleTimeString('en-US', { hour12: false }),
-    level,
-    message: String(message),
-  };
-
-  logBuffer.push(entry);
-  if (logBuffer.length > MAX_LOGS) {
-    logBuffer.shift();
-  }
-
-  broadcastEvent('log', entry);
-}
 
 export function broadcastEvent(eventName, payload) {
   const data = `event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`;
@@ -73,11 +55,14 @@ async function listAvailableImages() {
 }
 
 /**
- * Starts the Liquid Glass Web Dashboard HTTP + SSE server.
+ * Starts the Multi-Bot Liquid Glass Web Dashboard HTTP + SSE server.
  * @param {{
- *   getState: () => object,
- *   executeCommand: (command: string, mode?: string) => Promise<object>,
- *   executeControl: (action: string, payload?: object) => Promise<object>,
+ *   getBotsState: () => Array<object>,
+ *   getBotLogs: (botId: string) => Array<object>,
+ *   createBot: (options: object) => object,
+ *   removeBot: (botId: string) => boolean,
+ *   executeCommand: (botId: string, command: string, mode?: string) => Promise<object>,
+ *   executeControl: (botId: string, action: string) => Promise<object>,
  * }} handlers
  */
 export function startDashboardServer(handlers) {
@@ -96,9 +81,7 @@ export function startDashboardServer(handlers) {
         res.write(': connected\n\n');
         sseClients.add(res);
 
-        // Send initial state and log snapshot immediately
-        res.write(`event: state\ndata: ${JSON.stringify(handlers.getState())}\n\n`);
-        res.write(`event: logs\ndata: ${JSON.stringify(logBuffer)}\n\n`);
+        res.write(`event: state\ndata: ${JSON.stringify({ bots: handlers.getBotsState() })}\n\n`);
 
         req.on('close', () => {
           sseClients.delete(res);
@@ -109,38 +92,67 @@ export function startDashboardServer(handlers) {
       if (req.method === 'GET' && urlPath === '/api/state') {
         const images = await listAvailableImages();
         sendJson(res, 200, {
-          ...handlers.getState(),
+          bots: handlers.getBotsState(),
           images,
-          logs: logBuffer,
         });
+        return;
+      }
+
+      const logsMatch = urlPath.match(/^\/api\/bots\/([^/]+)\/logs$/);
+      if (req.method === 'GET' && logsMatch) {
+        const botId = decodeURIComponent(logsMatch[1]);
+        sendJson(res, 200, { ok: true, logs: handlers.getBotLogs(botId) });
+        return;
+      }
+
+      if (req.method === 'POST' && urlPath === '/api/bots') {
+        const body = await readJsonBody(req);
+        if (!body.username || !body.host) {
+          sendJson(res, 400, { ok: false, error: 'Bot username and server IP/host are required.' });
+          return;
+        }
+        const botState = handlers.createBot(body);
+        broadcastEvent('state', { bots: handlers.getBotsState() });
+        sendJson(res, 201, { ok: true, bot: botState });
+        return;
+      }
+
+      const deleteMatch = urlPath.match(/^\/api\/bots\/([^/]+)$/);
+      if (req.method === 'DELETE' && deleteMatch) {
+        const botId = decodeURIComponent(deleteMatch[1]);
+        const removed = handlers.removeBot(botId);
+        broadcastEvent('state', { bots: handlers.getBotsState() });
+        sendJson(res, removed ? 200 : 404, { ok: removed });
         return;
       }
 
       if (req.method === 'POST' && urlPath === '/api/command') {
         const body = await readJsonBody(req);
+        const botId = String(body.botId || '').trim();
         const command = String(body.command || '').trim();
         const mode = body.mode === 'ai' ? 'ai' : 'command';
 
-        if (!command) {
-          sendJson(res, 400, { ok: false, error: 'Command cannot be empty.' });
+        if (!botId || !command) {
+          sendJson(res, 400, { ok: false, error: 'botId and command are required.' });
           return;
         }
 
-        const result = await handlers.executeCommand(command, mode);
+        const result = await handlers.executeCommand(botId, command, mode);
         sendJson(res, 200, { ok: true, ...result });
         return;
       }
 
       if (req.method === 'POST' && urlPath === '/api/control') {
         const body = await readJsonBody(req);
+        const botId = String(body.botId || '').trim();
         const action = String(body.action || '').trim();
 
-        if (!action) {
-          sendJson(res, 400, { ok: false, error: 'Control action is required.' });
+        if (!botId || !action) {
+          sendJson(res, 400, { ok: false, error: 'botId and action are required.' });
           return;
         }
 
-        const result = await handlers.executeControl(action, body);
+        const result = await handlers.executeControl(botId, action);
         sendJson(res, 200, { ok: true, ...result });
         return;
       }
@@ -170,10 +182,9 @@ export function startDashboardServer(handlers) {
     }
   });
 
-  // Broadcast telemetry every 1.5 seconds to connected SSE clients
   const stateInterval = setInterval(() => {
     if (sseClients.size > 0) {
-      broadcastEvent('state', handlers.getState());
+      broadcastEvent('state', { bots: handlers.getBotsState() });
     }
   }, 1500);
 
@@ -182,9 +193,7 @@ export function startDashboardServer(handlers) {
   });
 
   server.listen(port, () => {
-    const msg = `Liquid Glass Dashboard running at http://localhost:${port}`;
-    console.log(`[Dashboard] ${msg}`);
-    pushDashboardLog('SYSTEM', msg);
+    console.log(`[Dashboard] Liquid Glass Multi-Bot Dashboard running at http://localhost:${port}`);
   });
 
   return () => {

@@ -1,6 +1,8 @@
 let commandMode = 'command';
 let activeLogFilter = 'ALL';
-let allLogs = [];
+let botsList = [];
+let selectedBotId = null;
+const botLogs = new Map(); // Separate log history per botId
 
 const $ = (id) => document.getElementById(id);
 
@@ -12,12 +14,20 @@ function showToast(msg) {
   window.__toastTimer = setTimeout(() => toast.classList.remove('show'), 2600);
 }
 
-async function postJson(url, payload) {
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
+function escapeHtml(text) {
+  return String(text)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+async function requestJson(url, method = 'GET', payload = null) {
+  const opts = { method, headers: {} };
+  if (payload !== null) {
+    opts.headers['Content-Type'] = 'application/json';
+    opts.body = JSON.stringify(payload);
+  }
+  const res = await fetch(url, opts);
   const data = await res.json();
   if (!res.ok || data.ok === false) {
     throw new Error(data.error || `Request failed (${res.status})`);
@@ -26,20 +36,118 @@ async function postJson(url, payload) {
 }
 
 async function sendBotCommand(command, mode = 'command') {
+  if (!selectedBotId) return showToast('No bot selected.');
   try {
-    const res = await postJson('/api/command', { command, mode });
+    const res = await requestJson('/api/command', 'POST', {
+      botId: selectedBotId,
+      command,
+      mode,
+    });
     showToast(res.message || `Sent: ${command}`);
   } catch (err) {
     showToast(`Error: ${err.message}`);
   }
 }
 
-function renderState(state) {
+function getSelectedBot() {
+  return botsList.find((b) => b.id === selectedBotId) || botsList[0] || null;
+}
+
+async function selectBot(botId) {
+  selectedBotId = botId;
+  renderRoster();
+  renderSelectedBot();
+
+  if (!botLogs.has(botId)) {
+    try {
+      const data = await requestJson(`/api/bots/${encodeURIComponent(botId)}/logs`);
+      botLogs.set(botId, data.logs || []);
+    } catch {
+      botLogs.set(botId, []);
+    }
+  }
+  renderLogs();
+}
+
+function renderRoster() {
+  const roster = $('bot-roster');
+  if (!botsList.length) {
+    roster.innerHTML = '<div class="roster-empty">No bots active. Click "+ New Bot" to deploy one.</div>';
+    return;
+  }
+
+  roster.innerHTML = botsList
+    .map((b) => {
+      const activeClass = b.id === selectedBotId ? 'active' : '';
+      const onlineClass = b.connected ? 'online' : '';
+      const modeTag = b.mode === 'afk' ? 'AFK' : 'AI';
+      return `
+        <div class="bot-tab ${activeClass} ${onlineClass}" data-bot-id="${escapeHtml(b.id)}">
+          <span class="dot"></span>
+          <strong>${escapeHtml(b.username)}</strong>
+          <span class="bot-tab-meta">${escapeHtml(b.host)}:${b.port}</span>
+          <span class="bot-tab-mode">${modeTag}</span>
+          <button class="bot-tab-close" data-remove-id="${escapeHtml(b.id)}" title="Remove bot">✕</button>
+        </div>
+      `;
+    })
+    .join('');
+
+  roster.querySelectorAll('.bot-tab').forEach((tab) => {
+    tab.addEventListener('click', (e) => {
+      const removeId = e.target?.dataset?.removeId;
+      if (removeId) {
+        e.stopPropagation();
+        removeBot(removeId);
+        return;
+      }
+      selectBot(tab.dataset.botId);
+    });
+  });
+}
+
+async function removeBot(botId) {
+  try {
+    await requestJson(`/api/bots/${encodeURIComponent(botId)}`, 'DELETE');
+    botLogs.delete(botId);
+    botsList = botsList.filter((b) => b.id !== botId);
+    if (selectedBotId === botId) {
+      selectedBotId = botsList[0]?.id || null;
+    }
+    renderRoster();
+    renderSelectedBot();
+    renderLogs();
+    showToast('Bot removed');
+  } catch (err) {
+    showToast(`Error: ${err.message}`);
+  }
+}
+
+function renderSelectedBot() {
+  const state = getSelectedBot();
   const pill = $('connection-pill');
+
+  if (!state) {
+    pill.classList.remove('online');
+    $('connection-text').textContent = 'No Bot';
+    $('server-meta').textContent = 'Deploy a bot using "+ New Bot"';
+    $('val-health').textContent = '-- / 20';
+    $('bar-health').style.width = '0%';
+    $('val-food').textContent = '-- / 20';
+    $('bar-food').style.width = '0%';
+    $('val-pos').textContent = '--, --, --';
+    $('val-dim').textContent = 'Dimension: --';
+    $('val-mode').textContent = 'IDLE';
+    $('bar-build').style.width = '0%';
+    $('val-build-text').textContent = 'No active build';
+    $('inventory-grid').innerHTML = '<div class="empty-state">No bot selected</div>';
+    $('players-list').innerHTML = '<div class="empty-state">No players visible</div>';
+    return;
+  }
+
   pill.classList.toggle('online', Boolean(state.connected));
   $('connection-text').textContent = state.connected ? `Online (${state.username})` : 'Offline';
-
-  $('server-meta').textContent = `${state.host}:${state.port} • MC ${state.version} • Owner: ${state.ownerUsername || 'Not set'}`;
+  $('server-meta').textContent = `${state.host}:${state.port} • MC ${state.version} • Mode: ${state.mode.toUpperCase()} • Owner: ${state.ownerUsername || 'Not set'}`;
 
   const health = typeof state.health === 'number' ? Math.round(state.health) : null;
   const food = typeof state.food === 'number' ? Math.round(state.food) : null;
@@ -50,11 +158,9 @@ function renderState(state) {
   $('val-food').textContent = food !== null ? `${food} / 20` : '-- / 20';
   $('bar-food').style.width = food !== null ? `${Math.min(100, (food / 20) * 100)}%` : '0%';
 
-  if (state.position) {
-    $('val-pos').textContent = `${state.position.x}, ${state.position.y}, ${state.position.z}`;
-  } else {
-    $('val-pos').textContent = '--, --, --';
-  }
+  $('val-pos').textContent = state.position
+    ? `${state.position.x}, ${state.position.y}, ${state.position.z}`
+    : '--, --, --';
   $('val-dim').textContent = `Dimension: ${state.dimension || '--'}`;
 
   const modeLabel = state.buildProgress?.active
@@ -74,59 +180,62 @@ function renderState(state) {
     $('val-build-text').textContent = 'No active build';
   }
 
+  // Per-bot AI Analysis panel
+  const analysis = state.lastAnalysis;
+  if (analysis) {
+    $('ai-status-badge').textContent = analysis.status || 'DONE';
+    $('ai-summary').textContent = analysis.summary || 'Analysis complete.';
+    $('ai-insights').innerHTML = (analysis.insights || [])
+      .map((item) => `<li>${escapeHtml(item)}</li>`)
+      .join('');
+    $('ai-suggestions').innerHTML = (analysis.suggestedCommands || [])
+      .map(
+        (cmd) =>
+          `<button class="chip-btn" data-suggest="${escapeHtml(cmd)}">Run: ${escapeHtml(cmd)}</button>`
+      )
+      .join('');
+    document.querySelectorAll('[data-suggest]').forEach((btn) => {
+      btn.addEventListener('click', () => sendBotCommand(btn.dataset.suggest, 'command'));
+    });
+  } else {
+    $('ai-status-badge').textContent = 'READY';
+    $('ai-summary').innerHTML =
+      'Click <strong>Analyze Bot</strong> to inspect this bot\'s live vitals, inventory, nearby players, and console logs with Gemini.';
+    $('ai-insights').innerHTML = '';
+    $('ai-suggestions').innerHTML = '';
+  }
+
   // Inventory
   const invGrid = $('inventory-grid');
   const items = state.inventory || [];
   $('inv-count').textContent = `${items.length} slots`;
-  if (!items.length) {
-    invGrid.innerHTML = '<div class="empty-state">Inventory empty or bot offline</div>';
-  } else {
-    invGrid.innerHTML = items
-      .map(
-        (item) =>
-          `<div class="inv-pill"><span>${item.name}</span><span class="inv-qty">×${item.count}</span></div>`
-      )
-      .join('');
-  }
+  invGrid.innerHTML = items.length
+    ? items
+        .map((i) => `<div class="inv-pill"><span>${escapeHtml(i.name)}</span><span class="inv-qty">×${i.count}</span></div>`)
+        .join('')
+    : '<div class="empty-state">Inventory empty or bot offline</div>';
 
   // Players
   const playersList = $('players-list');
   const players = state.players || [];
   $('players-count').textContent = String(players.length);
-  if (!players.length) {
-    playersList.innerHTML = '<div class="empty-state">No players visible</div>';
-  } else {
-    playersList.innerHTML = players
-      .map(
-        (p) =>
-          `<div class="player-pill"><span>${p.username}</span>${
-            p.distance !== null ? `<span class="inv-qty">${p.distance}m</span>` : ''
-          }</div>`
-      )
-      .join('');
-  }
-
-  // Images dropdown (only update if changed)
-  if (Array.isArray(state.images)) {
-    const select = $('image-select');
-    const current = select.value;
-    const existingOptions = Array.from(select.options).slice(1).map((o) => o.value);
-    if (JSON.stringify(existingOptions) !== JSON.stringify(state.images)) {
-      select.innerHTML = '<option value="">Select ./images/ file...</option>' +
-        state.images.map((name) => `<option value="${name}">${name}</option>`).join('');
-      if (state.images.includes(current)) {
-        select.value = current;
-      }
-    }
-  }
+  playersList.innerHTML = players.length
+    ? players
+        .map(
+          (p) =>
+            `<div class="player-pill"><span>${escapeHtml(p.username)}</span>${
+              p.distance !== null ? `<span class="inv-qty">${p.distance}m</span>` : ''
+            }</div>`
+        )
+        .join('')
+    : '<div class="empty-state">No players visible</div>';
 }
 
 function renderLogs() {
   const feed = $('console-feed');
+  const logs = (selectedBotId && botLogs.get(selectedBotId)) || [];
   const filtered =
-    activeLogFilter === 'ALL'
-      ? allLogs
-      : allLogs.filter((entry) => entry.level === activeLogFilter);
+    activeLogFilter === 'ALL' ? logs : logs.filter((e) => e.level === activeLogFilter);
 
   feed.innerHTML = filtered
     .map(
@@ -136,13 +245,6 @@ function renderLogs() {
     .join('');
 
   feed.scrollTop = feed.scrollHeight;
-}
-
-function escapeHtml(text) {
-  return String(text)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
 }
 
 // Mode switcher (Command vs Gemini AI)
@@ -189,10 +291,11 @@ $('btn-switch-server').addEventListener('click', () => {
   sendBotCommand(`!server ${srv}`, 'command');
 });
 
-// Header actions
+// Header controls
 $('btn-stop-all').addEventListener('click', async () => {
+  if (!selectedBotId) return;
   try {
-    await postJson('/api/control', { action: 'stop_all' });
+    await requestJson('/api/control', 'POST', { botId: selectedBotId, action: 'stop_all' });
     showToast('Stopped all active tasks');
   } catch (err) {
     showToast(`Error: ${err.message}`);
@@ -200,8 +303,9 @@ $('btn-stop-all').addEventListener('click', async () => {
 });
 
 $('btn-reconnect').addEventListener('click', async () => {
+  if (!selectedBotId) return;
   try {
-    await postJson('/api/control', { action: 'reconnect' });
+    await requestJson('/api/control', 'POST', { botId: selectedBotId, action: 'reconnect' });
     showToast('Reconnecting bot...');
   } catch (err) {
     showToast(`Error: ${err.message}`);
@@ -209,6 +313,7 @@ $('btn-reconnect').addEventListener('click', async () => {
 });
 
 $('btn-analyze').addEventListener('click', async () => {
+  if (!selectedBotId) return showToast('No bot selected');
   const badge = $('ai-status-badge');
   badge.textContent = 'ANALYZING...';
   $('ai-summary').textContent = 'Gemini is inspecting bot telemetry...';
@@ -216,25 +321,51 @@ $('btn-analyze').addEventListener('click', async () => {
   $('ai-suggestions').innerHTML = '';
 
   try {
-    const { analysis } = await postJson('/api/control', { action: 'analyze' });
-    badge.textContent = analysis.status || 'DONE';
-    $('ai-summary').textContent = analysis.summary || 'Analysis complete.';
-    $('ai-insights').innerHTML = (analysis.insights || [])
-      .map((item) => `<li>${escapeHtml(item)}</li>`)
-      .join('');
-    $('ai-suggestions').innerHTML = (analysis.suggestedCommands || [])
-      .map(
-        (cmd) =>
-          `<button class="chip-btn" data-suggest="${escapeHtml(cmd)}">Run: ${escapeHtml(cmd)}</button>`
-      )
-      .join('');
-
-    document.querySelectorAll('[data-suggest]').forEach((btn) => {
-      btn.addEventListener('click', () => sendBotCommand(btn.dataset.suggest, 'command'));
+    const { analysis } = await requestJson('/api/control', 'POST', {
+      botId: selectedBotId,
+      action: 'analyze',
     });
+    const bot = getSelectedBot();
+    if (bot) bot.lastAnalysis = analysis;
+    renderSelectedBot();
   } catch (err) {
     badge.textContent = 'ERROR';
     $('ai-summary').textContent = `Analysis failed: ${err.message}`;
+  }
+});
+
+// New Bot Modal
+const modal = $('new-bot-modal');
+const openModal = () => modal.classList.add('open');
+const closeModal = () => modal.classList.remove('open');
+
+$('btn-new-bot').addEventListener('click', openModal);
+$('btn-close-modal').addEventListener('click', closeModal);
+$('btn-cancel-modal').addEventListener('click', closeModal);
+
+$('new-bot-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const payload = {
+    username: $('nb-username').value.trim(),
+    mode: $('nb-mode').value,
+    host: $('nb-host').value.trim(),
+    port: Number.parseInt($('nb-port').value, 10) || 25565,
+    version: $('nb-version').value.trim() || '1.20.4',
+    ownerUsername: $('nb-owner').value.trim(),
+    serverSwitchCommand: $('nb-switch').value.trim(),
+  };
+
+  try {
+    const res = await requestJson('/api/bots', 'POST', payload);
+    closeModal();
+    $('new-bot-form').reset();
+    $('nb-port').value = '25565';
+    $('nb-version').value = '1.20.4';
+    botsList.push(res.bot);
+    await selectBot(res.bot.id);
+    showToast(`Deployed ${res.bot.username} to ${res.bot.host}:${res.bot.port}`);
+  } catch (err) {
+    showToast(`Error: ${err.message}`);
   }
 });
 
@@ -281,15 +412,23 @@ $('crate-form').addEventListener('submit', (e) => {
   );
 });
 
-// Initial load + SSE live stream
+// Initial load + SSE stream
 async function initDashboard() {
   try {
-    const res = await fetch('/api/state');
-    const data = await res.json();
-    renderState(data);
-    if (Array.isArray(data.logs)) {
-      allLogs = data.logs;
-      renderLogs();
+    const data = await requestJson('/api/state');
+    botsList = data.bots || [];
+
+    if (Array.isArray(data.images)) {
+      $('image-select').innerHTML =
+        '<option value="">Select ./images/ file...</option>' +
+        data.images.map((name) => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join('');
+    }
+
+    if (botsList.length > 0) {
+      await selectBot(botsList[0].id);
+    } else {
+      renderRoster();
+      renderSelectedBot();
     }
   } catch (err) {
     console.error('Initial state fetch failed:', err);
@@ -297,16 +436,25 @@ async function initDashboard() {
 
   const evtSource = new EventSource('/api/events');
   evtSource.addEventListener('state', (e) => {
-    renderState(JSON.parse(e.data));
+    const payload = JSON.parse(e.data);
+    botsList = payload.bots || [];
+    if (!selectedBotId && botsList.length > 0) {
+      selectBot(botsList[0].id);
+      return;
+    }
+    renderRoster();
+    renderSelectedBot();
   });
-  evtSource.addEventListener('logs', (e) => {
-    allLogs = JSON.parse(e.data);
-    renderLogs();
-  });
-  evtSource.addEventListener('log', (e) => {
-    allLogs.push(JSON.parse(e.data));
-    if (allLogs.length > 150) allLogs.shift();
-    renderLogs();
+
+  evtSource.addEventListener('bot_log', (e) => {
+    const { botId, entry } = JSON.parse(e.data);
+    if (!botLogs.has(botId)) botLogs.set(botId, []);
+    const list = botLogs.get(botId);
+    list.push(entry);
+    if (list.length > 150) list.shift();
+    if (botId === selectedBotId) {
+      renderLogs();
+    }
   });
 }
 
