@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Builder Bot — Liquid Glass Control Center</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- Ambient Liquid Aurora Backdrop -->
+  <div class="aurora-bg" aria-hidden="true">
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+    <div class="orb orb-3"></div>
+  </div>
+
+  <div class="app-shell">
+    <!-- Top Liquid Glass Header -->
+    <header class="glass-panel top-bar">
+      <div class="brand">
+        <div class="brand-icon">◈</div>
+        <div>
+          <h1>MC AI Builder <span class="badge-glow">Gemini 3.5</span></h1>
+          <p class="subtitle" id="server-meta">Connecting to telemetry...</p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <div class="status-pill" id="connection-pill">
+          <span class="dot"></span>
+          <span id="connection-text">Offline</span>
+        </div>
+        <button class="glass-btn btn-accent" id="btn-analyze">
+          <span>✦</span> Analyze Bot
+        </button>
+        <button class="glass-btn" id="btn-reconnect">Reconnect</button>
+        <button class="glass-btn btn-danger" id="btn-stop-all">Stop All</button>
+      </div>
+    </header>
+
+    <!-- Vitals & Telemetry Strip -->
+    <section class="vitals-grid">
+      <div class="glass-panel metric-card">
+        <div class="metric-label">Health</div>
+        <div class="metric-value" id="val-health">-- / 20</div>
+        <div class="progress-track"><div class="progress-fill fill-health" id="bar-health" style="width: 0%"></div></div>
+      </div>
+
+      <div class="glass-panel metric-card">
+        <div class="metric-label">Hunger</div>
+        <div class="metric-value" id="val-food">-- / 20</div>
+        <div class="progress-track"><div class="progress-fill fill-food" id="bar-food" style="width: 0%"></div></div>
+      </div>
+
+      <div class="glass-panel metric-card">
+        <div class="metric-label">Coordinates</div>
+        <div class="metric-value mono" id="val-pos">--, --, --</div>
+        <div class="metric-sub" id="val-dim">Dimension: --</div>
+      </div>
+
+      <div class="glass-panel metric-card">
+        <div class="metric-label">Active Mode</div>
+        <div class="metric-value" id="val-mode">IDLE</div>
+        <div class="metric-sub" id="val-build-text">No active build</div>
+        <div class="progress-track"><div class="progress-fill fill-build" id="bar-build" style="width: 0%"></div></div>
+      </div>
+    </section>
+
+    <!-- Main Dashboard Grid -->
+    <main class="main-grid">
+      <!-- Left Column: Command Center, AI Analyzer, Studios -->
+      <div class="col-stack">
+        <!-- Command & Natural AI Input -->
+        <section class="glass-panel card">
+          <div class="card-header">
+            <h2>Command & AI Router</h2>
+            <div class="segmented-control" role="tablist">
+              <button class="seg-btn active" data-mode="command">! / Command</button>
+              <button class="seg-btn" data-mode="ai">✦ Gemini AI</button>
+            </div>
+          </div>
+
+          <form id="command-form" class="input-row">
+            <input
+              type="text"
+              id="command-input"
+              class="glass-input"
+              placeholder="Type !follow, /server lifesteal, or natural language..."
+              autocomplete="off"
+            />
+            <button type="submit" class="glass-btn btn-accent">Send</button>
+          </form>
+
+          <div class="quick-actions">
+            <button class="chip-btn" data-cmd="!follow">Follow Owner</button>
+            <button class="chip-btn" data-cmd="!guard">Guard Mode</button>
+            <button class="chip-btn" data-cmd="!help">Send !help</button>
+            <button class="chip-btn chip-danger" data-cmd="!stop">!stop</button>
+            <div class="server-switch-inline">
+              <input type="text" id="server-name-input" class="glass-input input-sm" placeholder="lifesteal" />
+              <button class="chip-btn" id="btn-switch-server">Switch Server</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- AI Bot Analyzer -->
+        <section class="glass-panel card analyzer-card">
+          <div class="card-header">
+            <h2>✦ AI Bot Analyzer</h2>
+            <span class="badge-status" id="ai-status-badge">READY</span>
+          </div>
+          <p class="ai-summary" id="ai-summary">
+            Click <strong>Analyze Bot</strong> to inspect live vitals, inventory, nearby players, and console logs with Gemini.
+          </p>
+          <ul class="ai-insights" id="ai-insights"></ul>
+          <div class="ai-suggestions" id="ai-suggestions"></div>
+        </section>
+
+        <!-- Builder & Collector Studio -->
+        <section class="glass-panel card">
+          <div class="card-header">
+            <h2>Builder & Admin Studio</h2>
+          </div>
+
+          <div class="studio-grid">
+            <form id="build-form" class="studio-box">
+              <label>Text-to-Build (<code>!build</code>)</label>
+              <div class="input-row">
+                <input type="text" id="build-prompt" class="glass-input" placeholder="a cozy medieval watchtower" />
+                <button type="submit" class="glass-btn">Build</button>
+              </div>
+            </form>
+
+            <form id="collect-form" class="studio-box">
+              <label>Resource Collector (<code>!collect</code>)</label>
+              <div class="input-row">
+                <input type="text" id="collect-block" class="glass-input" placeholder="oak_log" />
+                <input type="number" id="collect-count" class="glass-input input-xs" value="10" min="1" max="64" />
+                <button type="submit" class="glass-btn">Collect</button>
+              </div>
+            </form>
+
+            <form id="buildimg-form" class="studio-box">
+              <label>Image-to-Build (<code>!buildimg</code>)</label>
+              <div class="input-row">
+                <select id="image-select" class="glass-input">
+                  <option value="">Select ./images/ file...</option>
+                </select>
+                <input type="text" id="image-notes" class="glass-input" placeholder="optional notes" />
+                <button type="submit" class="glass-btn">Build Img</button>
+              </div>
+            </form>
+
+            <form id="setup-form" class="studio-box">
+              <label>Owner AI Server Setup (<code>!setup</code>)</label>
+              <div class="input-row">
+                <input type="text" id="setup-instruction" class="glass-input" placeholder="spawn ko protect karo aur pvp off karo" />
+                <button type="submit" class="glass-btn">Run Setup</button>
+              </div>
+            </form>
+
+            <form id="crate-form" class="studio-box studio-wide">
+              <label>ExcellentCrates v7 Helper (<code>!addcrateitem</code>)</label>
+              <div class="input-row">
+                <input type="text" id="crate-id" class="glass-input" placeholder="crateId (e.g. vote)" />
+                <input type="text" id="reward-id" class="glass-input" placeholder="rewardId (e.g. sword1)" />
+                <input type="text" id="crate-item" class="glass-input" placeholder="optional item (e.g. diamond_sword)" />
+                <button type="submit" class="glass-btn">Add Item</button>
+              </div>
+            </form>
+          </div>
+        </section>
+      </div>
+
+      <!-- Right Column: Live Console, Inventory, Players -->
+      <div class="col-stack">
+        <!-- Live Console & Chat -->
+        <section class="glass-panel card console-card">
+          <div class="card-header">
+            <h2>Live Chat & Telemetry Log</h2>
+            <div class="filter-pills">
+              <button class="filter-btn active" data-filter="ALL">All</button>
+              <button class="filter-btn" data-filter="CHAT">Chat</button>
+              <button class="filter-btn" data-filter="CMD">Cmd</button>
+              <button class="filter-btn" data-filter="SYSTEM">Sys</button>
+            </div>
+          </div>
+          <div class="console-feed mono" id="console-feed"></div>
+        </section>
+
+        <!-- Inventory -->
+        <section class="glass-panel card">
+          <div class="card-header">
+            <h2>Bot Inventory</h2>
+            <span class="muted-count" id="inv-count">0 items</span>
+          </div>
+          <div class="inventory-grid" id="inventory-grid">
+            <div class="empty-state">Inventory empty or bot offline</div>
+          </div>
+        </section>
+
+        <!-- Online Players -->
+        <section class="glass-panel card">
+          <div class="card-header">
+            <h2>Online Players</h2>
+            <span class="muted-count" id="players-count">0</span>
+          </div>
+          <div class="players-list" id="players-list">
+            <div class="empty-state">No players visible</div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <div class="toast" id="toast"></div>
+  <script src="/app.js"></script>
+</body>
+</html>

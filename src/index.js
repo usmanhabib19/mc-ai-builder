@@ -7,12 +7,19 @@ import {
   generateFromText,
   generateFromImage,
   classifyPlayerIntent,
+  analyzeBotState,
 } from './geminiArchitect.js';
-import { buildBlueprint, isCurrentlyBuilding, stopBuild } from './builderEngine.js';
+import {
+  buildBlueprint,
+  isCurrentlyBuilding,
+  getBuildProgress,
+  stopBuild,
+} from './builderEngine.js';
 import {
   startFollow,
   startGuard,
   collectResource,
+  getCompanionMode,
   stopCompanion,
 } from './companionEngine.js';
 import {
@@ -21,8 +28,13 @@ import {
   isAdminAuthorized,
   stopAdminSetup,
 } from './adminEngine.js';
+import { startDashboardServer, pushDashboardLog } from './dashboardServer.js';
 
 const { pathfinder, Movements } = pathfinderPkg;
+
+let activeBot = null;
+let botConnected = false;
+let activeCommandHandler = null;
 
 function sendHelp(bot) {
   bot.chat('=== AI Builder & Companion Commands ===');
@@ -130,14 +142,16 @@ function startBot() {
 
   bot.once('spawn', () => {
     try {
+      botConnected = true;
       const movements = new Movements(bot);
       bot.pathfinder.setMovements(movements);
-      console.log(
-        `Bot "${bot.username}" spawned on ${config.mcHost}:${config.mcPort} (MC ${config.mcVersion}).`
-      );
+      const spawnMsg = `Bot "${bot.username}" spawned on ${config.mcHost}:${config.mcPort} (MC ${config.mcVersion}).`;
+      console.log(spawnMsg);
+      pushDashboardLog('SYSTEM', spawnMsg);
       bot.chat('AI Builder & Companion Bot ready! Type !help for commands.');
     } catch (err) {
       console.error('Error during spawn setup:', err.message);
+      pushDashboardLog('ERROR', `Spawn setup error: ${err.message}`);
     }
   });
 
@@ -274,8 +288,12 @@ function startBot() {
     }
   }
 
+  activeBot = bot;
+  activeCommandHandler = handleCommand;
+
   bot.on('messagestr', async (message) => {
     console.log('[CHAT]', message);
+    pushDashboardLog('CHAT', message);
 
     const cleanMsg = message.replace(/§[0-9a-fk-or]/gi, '').replace(/\s+/g, ' ').trim();
     if (!cleanMsg) return;
@@ -313,6 +331,7 @@ function startBot() {
         if (!sender || sender.toLowerCase() === bot.username.toLowerCase()) return;
 
         console.log(`[PARSED CMD] Sender: ${sender}, Command: ${command}`);
+        pushDashboardLog('CMD', `${sender}: ${command}`);
 
         try {
           await handleCommand(sender, command);
@@ -341,7 +360,9 @@ function startBot() {
   });
 
   bot.on('kicked', (reason) => {
+    botConnected = false;
     console.error('Bot was kicked from server:', reason);
+    pushDashboardLog('ERROR', `Kicked: ${reason}`);
     stopBuild(bot);
     stopCompanion(bot);
     stopAdminSetup();
@@ -349,14 +370,56 @@ function startBot() {
 
   bot.on('error', (err) => {
     console.error('Bot encountered an error:', err.message);
+    pushDashboardLog('ERROR', err.message);
   });
 
   bot.on('end', () => {
+    botConnected = false;
     console.log('Bot disconnected from server.');
+    pushDashboardLog('SYSTEM', 'Bot disconnected from server.');
     stopBuild(bot);
     stopCompanion(bot);
     stopAdminSetup();
   });
+}
+
+function getDashboardState() {
+  const bot = activeBot;
+  const pos = bot?.entity?.position;
+  const inventory = bot?.inventory
+    ? bot.inventory.items().map((i) => ({ name: i.name, count: i.count, slot: i.slot }))
+    : [];
+
+  const players = bot?.players
+    ? Object.values(bot.players)
+        .filter((p) => p?.username && p.username !== bot.username)
+        .map((p) => ({
+          username: p.username,
+          distance:
+            pos && p.entity?.position
+              ? Math.round(pos.distanceTo(p.entity.position))
+              : null,
+        }))
+    : [];
+
+  return {
+    connected: botConnected,
+    username: bot?.username || config.mcUsername,
+    host: config.mcHost,
+    port: config.mcPort,
+    version: config.mcVersion,
+    ownerUsername: config.ownerUsername,
+    health: typeof bot?.health === 'number' ? bot.health : null,
+    food: typeof bot?.food === 'number' ? bot.food : null,
+    position: pos
+      ? { x: Math.round(pos.x), y: Math.round(pos.y), z: Math.round(pos.z) }
+      : null,
+    dimension: bot?.game?.dimension || null,
+    companionMode: getCompanionMode(),
+    buildProgress: getBuildProgress(),
+    inventory,
+    players,
+  };
 }
 
 process.on('unhandledRejection', (reason) => {
@@ -365,6 +428,54 @@ process.on('unhandledRejection', (reason) => {
 
 process.on('uncaughtException', (err) => {
   console.error('Uncaught Exception:', err);
+});
+
+startDashboardServer({
+  getState: getDashboardState,
+  executeCommand: async (command, mode) => {
+    if (!activeBot || !botConnected) {
+      throw new Error('Bot is currently offline.');
+    }
+    const sender = config.ownerUsername || activeBot.username;
+    if (mode === 'ai') {
+      pushDashboardLog('CMD', `[Dashboard AI] ${command}`);
+      await handleNaturalChat(activeBot, sender, command);
+      return { message: 'AI prompt processed' };
+    }
+    if (command.startsWith('!') && activeCommandHandler) {
+      pushDashboardLog('CMD', `[Dashboard] ${command}`);
+      await activeCommandHandler(sender, command);
+      return { message: `Executed ${command}` };
+    }
+    pushDashboardLog('CMD', `[Dashboard Chat] ${command}`);
+    activeBot.chat(command);
+    return { message: `Sent to chat: ${command}` };
+  },
+  executeControl: async (action) => {
+    if (action === 'stop_all') {
+      if (activeBot) stopAllTasks(activeBot);
+      pushDashboardLog('SYSTEM', 'All tasks stopped from Dashboard.');
+      return { message: 'Stopped all tasks' };
+    }
+    if (action === 'reconnect') {
+      pushDashboardLog('SYSTEM', 'Reconnecting bot from Dashboard...');
+      try {
+        activeBot?.quit('Dashboard reconnect');
+      } catch {
+        // Ignore quit errors
+      }
+      botConnected = false;
+      setTimeout(() => startBot(), 1200);
+      return { message: 'Reconnecting...' };
+    }
+    if (action === 'analyze') {
+      const telemetry = getDashboardState();
+      const analysis = await analyzeBotState(telemetry);
+      pushDashboardLog('SYSTEM', `AI Analysis: ${analysis.status} — ${analysis.summary}`);
+      return { analysis };
+    }
+    throw new Error(`Unknown control action: ${action}`);
+  },
 });
 
 startBot();

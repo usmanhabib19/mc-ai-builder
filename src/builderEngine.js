@@ -18,11 +18,22 @@ const PLACEMENT_DIRECTIONS = [
 ];
 
 let isBuilding = false;
+let buildProgress = {
+  active: false,
+  placed: 0,
+  total: 0,
+  currentBlock: '',
+  lastCoords: null,
+};
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export function isCurrentlyBuilding() {
   return isBuilding;
+}
+
+export function getBuildProgress() {
+  return { ...buildProgress };
 }
 
 export function stopBuild(bot) {
@@ -107,6 +118,13 @@ export async function buildBlueprint(bot, blueprint, playerPos) {
   const origin = playerPos.floored().offset(4, 0, 4);
   const total = blueprint.length;
   let placedCount = 0;
+  buildProgress = {
+    active: true,
+    placed: 0,
+    total,
+    currentBlock: '',
+    lastCoords: null,
+  };
 
   try {
     for (let i = 0; i < total; i++) {
@@ -153,6 +171,13 @@ export async function buildBlueprint(bot, blueprint, playerPos) {
         }
 
         placedCount++;
+        buildProgress = {
+          active: true,
+          placed: placedCount,
+          total,
+          currentBlock: blockName,
+          lastCoords: { x: targetPos.x, y: targetPos.y, z: targetPos.z },
+        };
         console.log(
           `[${i + 1}/${total}] Placed ${blockName} at ${targetPos.x}, ${targetPos.y}, ${targetPos.z}`
         );
@@ -173,5 +198,6 @@ export async function buildBlueprint(bot, blueprint, playerPos) {
     }
   } finally {
     isBuilding = false;
+    buildProgress.active = false;
   }
 }

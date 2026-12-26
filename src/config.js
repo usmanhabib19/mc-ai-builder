@@ -13,4 +13,5 @@ export const config = {
   mcVersion: process.env.MC_VERSION?.trim() || '1.20.4',
   buildDelayMs: parsePositiveInt(process.env.BUILD_DELAY_MS, 250),
   ownerUsername: process.env.OWNER_USERNAME?.trim() || '',
+  dashboardPort: parsePositiveInt(process.env.DASHBOARD_PORT, 3000),
 };

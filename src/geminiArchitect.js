@@ -172,6 +172,67 @@ export async function classifyPlayerIntent(message, botUsername) {
   }
 }
 
+const ANALYZE_SCHEMA = {
+  type: Type.OBJECT,
+  description: 'Structured AI diagnostic and tactical analysis of the Minecraft bot.',
+  properties: {
+    status: {
+      type: Type.STRING,
+      enum: ['HEALTHY', 'CAUTION', 'CRITICAL', 'OFFLINE'],
+      description: 'Overall operational status of the bot.',
+    },
+    summary: {
+      type: Type.STRING,
+      description: 'Concise 1-2 sentence summary of what the bot is doing and its current state.',
+    },
+    insights: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+      description: 'Key observations about health, inventory, surroundings, or recent logs.',
+    },
+    suggestedCommands: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+      description: 'Up to 3 actionable bot commands (e.g. "!guard", "!stop", "!collect oak_log 10").',
+    },
+  },
+  required: ['status', 'summary', 'insights', 'suggestedCommands'],
+};
+
+/**
+ * Analyzes live bot telemetry with Gemini and returns structured diagnostics & suggestions.
+ * @param {object} telemetry
+ */
+export async function analyzeBotState(telemetry) {
+  const ai = getClient();
+
+  const systemInstruction = [
+    'You are an expert Minecraft AI bot analyst and server operations assistant.',
+    'Analyze the provided JSON telemetry of a Mineflayer bot (connection, vitals, position, active mode, build progress, inventory, nearby players, and recent logs).',
+    'Give a concise, accurate assessment and up to 3 useful bot commands (!follow, !guard, !collect, !build, !stop, !server, etc.) if helpful.',
+  ].join(' ');
+
+  try {
+    const response = await ai.models.generateContent({
+      model: MODEL_NAME,
+      contents: `Bot Telemetry:\n${JSON.stringify(telemetry, null, 2)}`,
+      config: {
+        systemInstruction,
+        responseMimeType: 'application/json',
+        responseSchema: ANALYZE_SCHEMA,
+      },
+    });
+
+    if (!response?.text) {
+      throw new Error('Empty response received from Gemini.');
+    }
+
+    return JSON.parse(response.text);
+  } catch (err) {
+    throw new Error(`Bot analysis failed: ${err.message}`);
+  }
+}
+
 /**
  * Generates a 3D Minecraft block blueprint from a text description.
  * @param {string} prompt
