@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: mc-ai-builder-bot
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: MC_HOST
+        sync: false
+      - key: MC_PORT
+        value: "25565"
+      - key: MC_USERNAME
+        value: AI_Builder
+      - key: MC_VERSION
+        value: "1.20.4"
+      - key: BUILD_DELAY_MS
+        value: "250"
+      - key: OWNER_USERNAME
+        sync: false

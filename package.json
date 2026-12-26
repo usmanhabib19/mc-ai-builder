@@ -4,6 +4,9 @@
   "description": "Autonomous Minecraft AI Builder Bot powered by Mineflayer and Google Gemini",
   "type": "module",
   "main": "src/index.js",
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "scripts": {
     "start": "node src/index.js",
     "afk": "node afkBots.js"

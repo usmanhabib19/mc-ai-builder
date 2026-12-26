@@ -87,6 +87,11 @@ export function startDashboardServer(handlers) {
     }
 
     try {
+      if (req.method === 'GET' && urlPath === '/health') {
+        sendJson(res, 200, { ok: true, status: 'running' });
+        return;
+      }
+
       if (req.method === 'GET' && urlPath === '/api/events') {
         res.writeHead(200, {
           'Content-Type': 'text/event-stream; charset=utf-8',
@@ -208,8 +213,8 @@ export function startDashboardServer(handlers) {
     console.warn(`[Dashboard] Could not start on port ${port}: ${err.message}`);
   });
 
-  server.listen(port, () => {
-    console.log(`[Dashboard] Liquid Glass Multi-Bot Dashboard running at http://localhost:${port}`);
+  server.listen(port, '0.0.0.0', () => {
+    console.log(`[Dashboard] Liquid Glass Multi-Bot Dashboard running at http://0.0.0.0:${port}`);
   });
 
   return () => {
