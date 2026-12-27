@@ -185,7 +185,7 @@ function startAfkLoop(instance) {
 }
 
 function connectBotInstance(instance) {
-  if (instance.removed) return;
+  if (instance.removed || instance.stopped) return;
 
   if (instance.afkTimer) {
     clearTimeout(instance.afkTimer);
@@ -433,6 +433,15 @@ function connectBotInstance(instance) {
       stopBuild(bot);
       stopCompanion(bot);
       stopAdminSetup();
+    } else if (!instance.removed && !instance.stopped && !instance.reconnecting) {
+      instance.reconnecting = true;
+      pushBotLog(instance.id, 'SYSTEM', 'AFK bot reconnecting in 10s...');
+      setTimeout(() => {
+        instance.reconnecting = false;
+        if (!instance.removed && !instance.stopped) {
+          connectBotInstance(instance);
+        }
+      }, 10_000);
     }
   });
 }
@@ -461,7 +470,9 @@ export function createBotInstance(options = {}) {
     },
     bot: null,
     connected: false,
+    stopped: false,
     removed: false,
+    reconnecting: false,
     logs: [],
     lastAnalysis: null,
     afkTimer: null,
@@ -498,6 +509,7 @@ export function getBotState(botId) {
   return {
     id: instance.id,
     connected: instance.connected,
+    stopped: instance.stopped,
     mode: instance.config.mode,
     username: bot?.username || instance.config.username,
     host: instance.config.host,
@@ -566,15 +578,36 @@ export async function executeBotControl(botId, action) {
     return { message: 'Stopped all tasks' };
   }
 
+  if (action === 'stop_bot') {
+    instance.stopped = true;
+    instance.connected = false;
+    if (instance.afkTimer) {
+      clearTimeout(instance.afkTimer);
+      instance.afkTimer = null;
+    }
+    if (instance.bot && instance.config.mode === 'ai') {
+      stopAllTasks(instance.bot);
+    }
+    try {
+      instance.bot?.quit('Stopped from dashboard');
+    } catch {
+      // Ignore quit errors
+    }
+    instance.bot = null;
+    pushBotLog(botId, 'SYSTEM', 'Bot stopped & disconnected from Dashboard.');
+    return { message: `${instance.config.username} stopped` };
+  }
+
   if (action === 'reconnect') {
-    pushBotLog(botId, 'SYSTEM', 'Reconnecting bot...');
+    instance.stopped = false;
+    pushBotLog(botId, 'SYSTEM', 'Starting / reconnecting bot...');
     try {
       instance.bot?.quit('Dashboard reconnect');
     } catch {
       // Ignore quit errors
     }
     instance.connected = false;
-    setTimeout(() => connectBotInstance(instance), 1200);
+    setTimeout(() => connectBotInstance(instance), 1000);
     return { message: 'Reconnecting...' };
   }
 

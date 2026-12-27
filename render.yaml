@@ -21,3 +21,5 @@ services:
         value: "250"
       - key: OWNER_USERNAME
         sync: false
+      - key: ENABLE_AFK_BOTS
+        value: "true"

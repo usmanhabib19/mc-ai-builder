@@ -35,20 +35,22 @@ body {
   font-family: ui-monospace, "Cascadia Code", "Fira Code", monospace;
 }
 
-/* Liquid Aurora Backdrop */
+/* Liquid Aurora & Custom Wallpaper Backdrop */
 .aurora-bg {
   position: fixed;
   inset: 0;
   z-index: -1;
   overflow: hidden;
-  background: radial-gradient(circle at 20% 20%, #0f1c36 0%, #060911 70%);
+  background:
+    linear-gradient(180deg, rgba(6, 10, 20, 0.42) 0%, rgba(6, 10, 20, 0.62) 100%),
+    url('/bg.jpg') center center / cover no-repeat fixed;
 }
 
 .orb {
   position: absolute;
   border-radius: 50%;
   filter: blur(95px);
-  opacity: 0.55;
+  opacity: 0.25;
   animation: floatOrb 18s ease-in-out infinite alternate;
 }
 
@@ -653,6 +655,34 @@ body {
 
 .bot-tab-close:hover {
   color: var(--accent-danger);
+}
+
+.bot-tab-action {
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-primary);
+  cursor: pointer;
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  transition: background 0.15s ease;
+}
+
+.bot-tab-action.stop {
+  border-color: rgba(251, 113, 133, 0.45);
+  background: rgba(251, 113, 133, 0.16);
+  color: #fecdd3;
+}
+
+.bot-tab-action.start {
+  border-color: rgba(74, 222, 128, 0.45);
+  background: rgba(74, 222, 128, 0.16);
+  color: #bbf7d0;
+}
+
+.bot-tab-action:hover {
+  filter: brightness(1.15);
 }
 
 .roster-empty {

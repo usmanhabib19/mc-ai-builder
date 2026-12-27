@@ -91,12 +91,16 @@ function renderRoster() {
       const activeClass = b.id === selectedBotId ? 'active' : '';
       const onlineClass = b.connected ? 'online' : '';
       const modeTag = b.mode === 'afk' ? 'AFK' : 'AI';
+      const toggleBtn = b.stopped
+        ? `<button class="bot-tab-action start" data-start-id="${escapeHtml(b.id)}" title="Start bot">▶ Start</button>`
+        : `<button class="bot-tab-action stop" data-stop-id="${escapeHtml(b.id)}" title="Stop & disconnect bot">■ Stop</button>`;
       return `
         <div class="bot-tab ${activeClass} ${onlineClass}" data-bot-id="${escapeHtml(b.id)}">
           <span class="dot"></span>
           <strong>${escapeHtml(b.username)}</strong>
           <span class="bot-tab-meta">${escapeHtml(b.host)}:${b.port}</span>
           <span class="bot-tab-mode">${modeTag}</span>
+          ${toggleBtn}
           <button class="bot-tab-close" data-remove-id="${escapeHtml(b.id)}" title="Remove bot">✕</button>
         </div>
       `;
@@ -105,6 +109,18 @@ function renderRoster() {
 
   roster.querySelectorAll('.bot-tab').forEach((tab) => {
     tab.addEventListener('click', (e) => {
+      const stopId = e.target?.dataset?.stopId;
+      if (stopId) {
+        e.stopPropagation();
+        toggleBotPower(stopId, 'stop_bot');
+        return;
+      }
+      const startId = e.target?.dataset?.startId;
+      if (startId) {
+        e.stopPropagation();
+        toggleBotPower(startId, 'reconnect');
+        return;
+      }
       const removeId = e.target?.dataset?.removeId;
       if (removeId) {
         e.stopPropagation();
@@ -114,6 +130,22 @@ function renderRoster() {
       selectBot(tab.dataset.botId);
     });
   });
+}
+
+async function toggleBotPower(botId, action) {
+  try {
+    const res = await requestJson('/api/control', 'POST', { botId, action });
+    const bot = botsList.find((b) => b.id === botId);
+    if (bot) {
+      bot.stopped = action === 'stop_bot';
+      if (bot.stopped) bot.connected = false;
+    }
+    renderRoster();
+    renderSelectedBot();
+    showToast(res.message || (action === 'stop_bot' ? 'Bot stopped' : 'Bot starting...'));
+  } catch (err) {
+    showToast(`Error: ${err.message}`);
+  }
 }
 
 async function removeBot(botId) {

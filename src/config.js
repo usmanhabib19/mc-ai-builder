@@ -14,4 +14,5 @@ export const config = {
   buildDelayMs: parsePositiveInt(process.env.BUILD_DELAY_MS, 250),
   ownerUsername: process.env.OWNER_USERNAME?.trim() || '',
   dashboardPort: parsePositiveInt(process.env.PORT || process.env.DASHBOARD_PORT, 3000),
+  enableAfkBots: process.env.ENABLE_AFK_BOTS?.trim().toLowerCase() !== 'false',
 };
